@@ -52,6 +52,7 @@ apply_settings() {
 	set_cfg "cpucore" "$cpucore"
 	set_cfg "crashcore" "meta"
 	set_cfg "zip_type" "tar.gz"
+	sed -i "/^disoverride=/d" "$CFG" 2>/dev/null
 	set_cfg "redir_mod" "$redir_mod"
 	set_cfg "dns_mod" "$dns_mod"
 	set_cfg "common_ports" "$common_ports"
@@ -161,13 +162,28 @@ case "$ACTION" in
 				exit 0
 			fi
 		fi
-		log_msg "正在${ACTION} ShellCrash (Mihomo) 服务..."
-		"$CRASHDIR/start.sh" "$ACTION" >>"$LOG_FILE" 2>&1
-		sleep 2
-		if [ -n "$(pidof CrashCore 2>/dev/null)" ]; then
-			log_msg "[成功] Clash 服务已启动运行！可点击上方按钮打开 MetaCubeXD 控制面板。"
+		log_msg "正在清理旧进程并启动 ShellCrash (Mihomo) 服务..."
+		killall -9 CrashCore 2>/dev/null
+		for p in $(ps | grep -E "ShellCrash/(start|starts/afstart)" | grep -v grep | awk '{print $1}'); do
+			kill -9 "$p" 2>/dev/null
+		done
+		"$CRASHDIR/start.sh" start >>"$LOG_FILE" 2>&1
+		local i=0
+		local db_port="${shellcrash_db_port:-9999}"
+		local ready=0
+		while [ $i -lt 25 ]; do
+			if [ -n "$(pidof CrashCore 2>/dev/null)" ] && netstat -tulnp 2>/dev/null | grep -q ":${db_port}.*CrashCore\|CrashCore.*:${db_port}"; then
+				ready=1
+				break
+			fi
+			sleep 1
+			i=$((i + 1))
+		done
+		if [ "$ready" = "1" ] || [ -n "$(pidof CrashCore 2>/dev/null)" ]; then
+			log_msg "[成功] Clash 服务已启动运行（耗时 ${i}s）！可点击上方按钮打开 MetaCubeXD 控制面板。"
 			http_response "Clash 启动成功！"
 		else
+			[ -s /tmp/ShellCrash/core_test.log ] && tail -n 5 /tmp/ShellCrash/core_test.log >> "$LOG_FILE"
 			log_msg "[警告] 未检测到 CrashCore 进程，请检查上方日志或确认订阅内容有效。"
 			http_response "启动异常，请查看下方运行日志！"
 		fi
